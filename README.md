@@ -136,3 +136,8 @@ identified are shown without a name. Routes come from
 [adsbdb.com](https://www.adsbdb.com); the route data is the work of David Taylor,
 Edinburgh and Jim Mason, Glasgow. Airfields come from
 [OurAirports](https://ourairports.com).
+
+## Licence
+The code is released under the GNU General Public License v3.0; see
+[LICENSE](LICENSE). The aircraft, glider and route data is not covered by it and
+stays under each provider's own terms, described above.
