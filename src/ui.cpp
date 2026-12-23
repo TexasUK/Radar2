@@ -318,17 +318,21 @@ static void bigTile(LGFX_Sprite& g, int x, const char* label, const char* value,
   g.drawString(unit, x + 20 + w, 192);
 }
 
-// Row 0 runs the full width; rows 1 to 4 have two columns.
-static void field(LGFX_Sprite& g, int col, int row, const char* label, const char* value, bool degrees = false) {
-  int x = col ? 256 : 24, y = 217 + row * 41;
+// A small label with its value underneath.
+static void fieldAt(LGFX_Sprite& g, int x, int y, const char* label, const char* value, int maxW, bool degrees = false) {
   g.setTextDatum(textdatum_t::top_left);
   g.setFont(&fonts::DejaVu12);
   g.setTextColor(DIM);
   g.drawString(label, x, y);
   g.setFont(&fonts::DejaVu18);
   g.setTextColor(TEXT);
-  drawFitted(g, value, x, y + 14, row ? 210 : 436);
+  drawFitted(g, value, x, y + 14, maxW);
   if (degrees) g.drawCircle(x + g.textWidth(value) + 4, y + 18, 2, TEXT);   // no degree sign in the font
+}
+
+// Row 0 runs the full width; rows 1 to 4 have two columns.
+static void field(LGFX_Sprite& g, int col, int row, const char* label, const char* value, bool degrees = false) {
+  fieldAt(g, col ? 256 : 24, 217 + row * 41, label, value, row ? 210 : 436, degrees);
 }
 
 static void feet(char* buf, size_t n, int32_t v) {
@@ -422,4 +426,175 @@ void drawDetails(LGFX_Sprite& g, const Aircraft& a, const Route& route, float ho
   g.setTextColor(TEXT);
   g.setTextDatum(textdatum_t::middle_center);
   g.drawString("Tap anywhere for radar", 240, 450);
+}
+
+// ---------------------------------------------------------------- weather
+
+static constexpr uint32_t SUN = 0xFFD24A, MOON = 0xD8E2F0, CLOUD = 0xB4C2CC, RAIN = 0x4FA8FF;
+
+// Fits a box 60 * k wide and high, centred on x, y.
+static void weatherIcon(LGFX_Sprite& g, int x, int y, float k, int code, bool day, uint32_t back) {
+  auto s = [k](float v) { return (int)lroundf(v * k); };
+  auto sky = [&](float dx, float dy, float r) {
+    int cx = x + s(dx), cy = y + s(dy);
+    if (!day) {
+      g.fillCircle(cx, cy, s(r), MOON);
+      g.fillCircle(cx + s(r * 0.5f), cy - s(r * 0.35f), s(r * 0.85f), back);
+      return;
+    }
+    g.fillCircle(cx, cy, s(r), SUN);
+    for (int i = 0; i < 8; i++) {
+      float c = cosf(i * 45 * RAD), n = sinf(i * 45 * RAD);
+      g.drawWideLine(cx + c * s(r * 1.35f), cy + n * s(r * 1.35f), cx + c * s(r * 1.75f), cy + n * s(r * 1.75f),
+                     std::max(1.0f, 1.4f * k), SUN);
+    }
+  };
+  auto cloud = [&](float dy) {
+    int cy = y + s(dy);
+    g.fillCircle(x - s(14), cy + s(3), s(10), CLOUD);
+    g.fillCircle(x - s(1), cy - s(5), s(14), CLOUD);
+    g.fillCircle(x + s(15), cy + s(2), s(11), CLOUD);
+    g.fillRect(x - s(14), cy + s(3), s(29), s(10) + 1, CLOUD);
+  };
+
+  if (code < 0) return;
+  if (code <= 1) return sky(0, 0, 16);
+  if (code == 2) {
+    sky(12, -12, 11);
+    return cloud(6);
+  }
+  if (code == 3) return cloud(0);
+  if (code == 45 || code == 48) {
+    for (int i = 0; i < 4; i++) {
+      int in = i % 2 ? 6 : 0;
+      g.drawWideLine(x - s(24 - in), y + s(-15 + i * 10), x + s(24 - in), y + s(-15 + i * 10),
+                     std::max(1.0f, 2 * k), CLOUD);
+    }
+    return;
+  }
+  cloud(-8);
+  if (code >= 95) {
+    g.fillTriangle(x + s(4), y + s(6), x - s(9), y + s(19), x + s(1), y + s(19), SUN);
+    g.fillTriangle(x - s(3), y + s(16), x + s(8), y + s(16), x - s(5), y + s(29), SUN);
+    return;
+  }
+  bool snow = (code >= 71 && code <= 77) || code == 85 || code == 86;
+  for (int i = -1; i <= 1; i++) {
+    int px = x + s(i * 13), py = y + s(i ? 15 : 20);
+    if (snow) g.fillCircle(px, py, std::max(2, s(3)), TEXT);
+    else g.drawWideLine(px + s(2), py - s(5), px - s(2), py + s(5), std::max(1.0f, 1.5f * k), RAIN);
+  }
+}
+
+// "2026-12-23" -> "Wed"
+static const char* dayName(const char* date) {
+  static const char* const NAMES[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+  static const int SHIFT[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+  int y, m, d;
+  if (sscanf(date, "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12) return "--";
+  if (m < 3) y--;
+  return NAMES[(y + y / 4 - y / 100 + y / 400 + SHIFT[m - 1] + d) % 7];
+}
+
+// A whole number and its unit, or "--" when the value is missing.
+static void whole(char* buf, size_t n, float v, const char* unit) {
+  if (isnan(v)) snprintf(buf, n, "--");
+  else snprintf(buf, n, "%d%s", (int)lroundf(v), unit);
+}
+
+void drawWeather(LGFX_Sprite& g, const Weather& w, uint32_t nowMs) {
+  char buf[64], a[12], b[12];
+  g.fillScreen(BG);
+  g.setTextDatum(textdatum_t::top_left);
+  g.setFont(&fonts::DejaVu24);
+  g.setTextColor(TEXT);
+  g.drawString("Weather", 20, 12);
+  g.setFont(&fonts::DejaVu12);
+  g.setTextColor(DIM);
+  g.setTextDatum(textdatum_t::bottom_center);
+  g.drawString("Data: Open-Meteo.com   -   swipe right for radar", CX, 475);
+
+  if (!w.valid) {
+    g.setFont(&fonts::DejaVu18);
+    g.setTextDatum(textdatum_t::middle_center);
+    g.setTextColor(TEXT);
+    g.drawString(w.failed ? "No weather yet, will retry" : "Getting the weather...", CX, CY);
+    return;
+  }
+
+  int minutes = (nowMs - w.fetchedMs) / 60000;
+  if (minutes < 1) strcpy(buf, "Updated just now");
+  else snprintf(buf, sizeof buf, "Updated %d min ago", minutes);
+  g.setTextDatum(textdatum_t::top_right);
+  g.setTextColor(minutes >= 60 ? RED : DIM);
+  g.drawString(buf, 460, 20);
+
+  // Now
+  weatherIcon(g, 76, 100, 1.5f, w.code, w.day, BG);
+  g.setTextDatum(textdatum_t::top_left);
+  g.setFont(&fonts::DejaVu56);
+  g.setTextColor(TEXT);
+  whole(buf, sizeof buf, w.temp, "");
+  int tw = g.drawString(buf, 150, 50);
+  g.drawCircle(150 + tw + 8, 62, 5, TEXT);                 // no degree sign in the font
+  g.drawCircle(150 + tw + 8, 62, 4, TEXT);
+  g.setFont(&fonts::DejaVu24);
+  g.drawString("C", 150 + tw + 18, 54);
+  g.setFont(&fonts::DejaVu18);
+  g.setTextColor(ARM);
+  drawFitted(g, weatherText(w.code), 150, 112, 310);
+  g.setTextColor(DIM);
+  g.setTextDatum(textdatum_t::top_right);
+  whole(a, sizeof a, w.feels, "");
+  snprintf(buf, sizeof buf, "Feels like %s", a);
+  g.drawString(buf, 460, 58);
+  whole(a, sizeof a, w.days[0].high, "");
+  whole(b, sizeof b, w.days[0].low, "");
+  snprintf(buf, sizeof buf, "High %s  Low %s", a, b);
+  g.drawString(buf, 460, 82);
+
+  // Conditions
+  static const char* const POINTS[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+  if (isnan(w.wind)) strcpy(buf, "--");
+  else {
+    int n = isnan(w.windFrom) ? 0 : snprintf(buf, sizeof buf, "%s ", POINTS[(int)((w.windFrom + 22.5f) / 45) % 8]);
+    n += snprintf(buf + n, sizeof buf - n, "%d kt", (int)lroundf(w.wind));
+    if (!isnan(w.gust)) snprintf(buf + n, sizeof buf - n, ", gusts %d", (int)lroundf(w.gust));
+  }
+  constexpr int LEFT = 24, RIGHT = 256, TOP = 150, STEP = 41, WIDE = 210;
+  fieldAt(g, LEFT, TOP, "Wind from", buf, WIDE);
+  whole(buf, sizeof buf, w.pressure, " hPa");
+  fieldAt(g, RIGHT, TOP, "Sea-level pressure", buf, WIDE);
+  if (isnan(w.visibility)) strcpy(buf, "--");
+  else snprintf(buf, sizeof buf, w.visibility < 9950 ? "%.1f km" : "%.0f km", w.visibility / 1000);
+  fieldAt(g, LEFT, TOP + STEP, "Visibility", buf, WIDE);
+  whole(buf, sizeof buf, w.cloud, "%");
+  fieldAt(g, RIGHT, TOP + STEP, "Cloud cover", buf, WIDE);
+  whole(buf, sizeof buf, w.humidity, "%");
+  fieldAt(g, LEFT, TOP + 2 * STEP, "Humidity", buf, WIDE);
+  whole(buf, sizeof buf, w.dewPoint, "");
+  fieldAt(g, RIGHT, TOP + 2 * STEP, "Dew point", buf, WIDE, !isnan(w.dewPoint));
+  fieldAt(g, LEFT, TOP + 3 * STEP, "Sunrise", w.sunrise[0] ? w.sunrise : "--", WIDE);
+  fieldAt(g, RIGHT, TOP + 3 * STEP, "Sunset", w.sunset[0] ? w.sunset : "--", WIDE);
+
+  // The next three days
+  for (int i = 1; i < Weather::DAYS; i++) {
+    const ForecastDay& f = w.days[i];
+    int x = 14 + (i - 1) * 154;
+    g.fillRoundRect(x, 324, 144, 128, 10, PANEL);
+    g.setTextDatum(textdatum_t::top_center);
+    g.setFont(&fonts::DejaVu18);
+    g.setTextColor(TEXT);
+    g.drawString(dayName(f.date), x + 72, 331);
+    weatherIcon(g, x + 72, 376, 0.75f, f.code, true, PANEL);
+    whole(a, sizeof a, f.high, "");
+    whole(b, sizeof b, f.low, "");
+    snprintf(buf, sizeof buf, "%s / %s", a, b);
+    g.drawString(buf, x + 72, 404);
+    g.setFont(&fonts::DejaVu12);
+    g.setTextColor(RAIN);
+    whole(a, sizeof a, f.rainChance, "%");
+    snprintf(buf, sizeof buf, "Rain/snow %s", a);
+    g.drawString(buf, x + 72, 430);
+  }
 }

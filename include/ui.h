@@ -5,6 +5,7 @@
 #include "aircraft.h"
 #include "airfields.h"
 #include "route.h"
+#include "weather.h"
 
 struct RadarInfo {
   float rangeKm;
@@ -30,3 +31,5 @@ Hit radarHit(int x, int y, char (&hex)[8]);
 
 void drawDetails(LGFX_Sprite& g, const Aircraft& a, const Route& route, float homeLat, float homeLon,
                  int32_t lostForS, uint32_t nowMs);
+
+void drawWeather(LGFX_Sprite& g, const Weather& w, uint32_t nowMs);

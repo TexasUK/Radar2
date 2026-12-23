@@ -8,6 +8,7 @@
 #include "ogn.h"
 #include "route.h"
 #include "ui.h"
+#include "weather.h"
 
 #ifndef SHOW_AIRFIELDS          // lets a config.h from the first version still work
 #define SHOW_AIRFIELDS true
@@ -27,7 +28,8 @@ static Preferences prefs;
 static std::vector<Aircraft> fromAdsb, fromOgn, aircraft;     // the last is what is shown
 static Source source = Source::Both;
 static int rangeIndex = 0;
-static bool showingDetails = false;
+enum class Screen : uint8_t { Radar, Details, Weather };
+static Screen screen = Screen::Radar;
 static Aircraft selected;
 static uint32_t selectedSeenMs = 0;
 
@@ -49,8 +51,9 @@ static void nextSource() {
 }
 
 static void onTap(int x, int y) {
-  if (showingDetails) {
-    showingDetails = false;
+  if (screen == Screen::Weather) return;
+  if (screen == Screen::Details) {
+    screen = Screen::Radar;
     return;
   }
   char hex[8];
@@ -63,7 +66,7 @@ static void onTap(int x, int y) {
         if (strcmp(a.hex, hex)) continue;
         selected = a;
         selectedSeenMs = millis();
-        showingDetails = true;
+        screen = Screen::Details;
         break;
       }
       break;
@@ -71,19 +74,61 @@ static void onTap(int x, int y) {
   }
 }
 
-// Calls onTap once per touch, when the finger lands.
+// A left swipe opens the weather from the radar and a right swipe goes back.
+static void onSwipe(bool left) {
+  if (screen == Screen::Details) screen = Screen::Radar;      // any touch leaves the details
+  else screen = left ? Screen::Weather : Screen::Radar;
+}
+
+struct Gesture { enum Kind : uint8_t { Tap, SwipeLeft, SwipeRight } kind; int16_t x, y; };
+static QueueHandle_t gestures;
+
+// Reports a swipe as soon as a finger has moved far enough sideways, or a tap
+// when it lifts without having moved much.
 static void pollTouch() {
-  static bool wasDown = false;
+  static constexpr int SWIPE_PX = 45, TAP_PX = 30;
+  static bool down = false, swiped = false;
+  static int startX, startY, moved;
   static uint32_t lastDownMs = 0;
+  auto report = [](Gesture::Kind kind) {
+    Gesture g { kind, (int16_t)startX, (int16_t)startY };
+    xQueueSend(gestures, &g, 0);
+  };
   int32_t x, y;
   if (lcd.getTouch(&x, &y)) {
     lastDownMs = millis();
-    if (!wasDown) {
-      wasDown = true;
-      onTap(x, y);
+    if (!down) {
+      down = true;
+      swiped = false;
+      startX = x;
+      startY = y;
+      moved = 0;
     }
-  } else if (wasDown && millis() - lastDownMs > 60) {   // ignore momentary drop-outs
-    wasDown = false;
+    int dx = x - startX, dy = y - startY;
+    moved = max(moved, (int)max(abs(dx), abs(dy)));
+    if (!swiped && abs(dx) >= SWIPE_PX && 2 * abs(dx) > 3 * abs(dy)) {
+      swiped = true;
+      report(dx < 0 ? Gesture::SwipeLeft : Gesture::SwipeRight);
+    }
+  } else if (down && millis() - lastDownMs > 60) {   // ignore momentary drop-outs
+    down = false;
+    if (!swiped && moved <= TAP_PX) report(Gesture::Tap);
+  }
+}
+
+// Runs apart from the drawing, which is too slow to catch a quick flick.
+static void touchTask(void*) {
+  for (;;) {
+    pollTouch();
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+static void handleGestures() {
+  Gesture g;
+  while (xQueueReceive(gestures, &g, 0)) {
+    if (g.kind == Gesture::Tap) onTap(g.x, g.y);
+    else onSwipe(g.kind == Gesture::SwipeLeft);
   }
 }
 
@@ -116,10 +161,13 @@ void setup() {
   feedBegin(source != Source::Flarm, RANGES[rangeIndex]);
   ognBegin(source != Source::Adsb, RANGES[rangeIndex]);
   routeBegin();
+  weatherBegin();
+  gestures = xQueueCreate(8, sizeof(Gesture));
+  xTaskCreatePinnedToCore(touchTask, "touch", 4096, nullptr, 2, nullptr, 1);   // above loop()
 }
 
 void loop() {
-  pollTouch();
+  handleGestures();
 
   bool changed = feedTake(fromAdsb);
   changed |= ognTake(fromOgn);
@@ -135,7 +183,10 @@ void loop() {
 
   uint32_t now = millis();
   uint32_t good = source == Source::Flarm ? ognLastHeardMs() : feedLastGoodMs();
-  if (showingDetails) {
+  if (screen == Screen::Weather) {
+    Weather w = weatherNow();
+    drawWeather(canvas, w, millis());      // after weatherNow, so never earlier than its time stamp
+  } else if (screen == Screen::Details) {
     // Allow a few missed polls before calling it lost.
     int32_t unseen = (int32_t)(now - selectedSeenMs) / 1000;
     Route route;

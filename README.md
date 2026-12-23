@@ -3,7 +3,8 @@
 A live radar screen for the aircraft around you, on a 480 x 480 touch display.
 It shows airliners and light aircraft from ADS-B, and gliders from the Open
 Glider Network (FLARM and similar), over Wi-Fi. No radio receiver, account or
-API key is needed. Tap an aircraft for its height, speed, type and destination.
+API key is needed. Tap an aircraft for its height, speed, type and destination,
+or swipe left for the local weather.
 
 **Not for navigation or collision avoidance.**
 
@@ -55,6 +56,8 @@ old file works as it is.
 ## Use
 - **- and +** zoom out and in. The last range is remembered.
 - **Tap an aircraft** for its details, and tap anywhere to go back.
+- **Swipe left** on the radar for the weather at your location, and swipe right to
+  return.
 - **Top-right button** switches between ADS-B, FLARM and Both, and is remembered.
 - **Airfield names** are in blue-grey. Small strips appear at 25 km and closer,
   gliding sites and medium airfields up to 100 km, large airports at every range.
@@ -76,6 +79,9 @@ old file works as it is.
 - Speed is ground speed in knots.
 - ADS-B positions refresh every 5 seconds; FLARM reports are shown as they
   arrive. Both are carried forward along each track in between.
+- The weather is a forecast model's estimate for your location, not a reading from
+  a nearby station or an airfield report. It is downloaded when you open the
+  screen, and every 15 minutes while it stays open.
 - Only aircraft seen by the volunteer receiver networks appear. Some gliders
   and light aircraft carry nothing that can be seen, or are out of coverage.
 
@@ -96,7 +102,8 @@ old file works as it is.
   share the folder another way, such as a zip, leave out `include/config.h` and
   `.pio`.
 - The board sends your home position to the aircraft data services, to ask what
-  is nearby. The connection to the Open Glider Network is not encrypted, and the
+  is nearby. The weather service is sent it rounded to about 1 km, and only when
+  you open the weather screen. The connection to the Open Glider Network is not encrypted, and the
   HTTPS connections do not check the server's certificate.
 
 ## If something is wrong
@@ -106,6 +113,7 @@ old file works as it is.
 | "Waiting for aircraft data" stays | Open the serial monitor (115200) to see the feed's error |
 | "No update for ... s" in red | The data has stopped arriving; the board keeps retrying. Check the Wi-Fi, then the serial monitor |
 | No gliders appear | Check it is a flying day, zoom out, then look in the serial monitor for "glider network" and "glider list" messages |
+| "No weather yet, will retry" | Check the Wi-Fi, then look in the serial monitor for "weather" messages |
 | Picture flickers or drifts | Lower `freq_write` in `include/board.h` to 10000000 |
 | Picture is sideways | Change `SCREEN_ROTATION` in `config.h` |
 | "PSRAM not found" | Check the PSRAM settings in `platformio.ini` are unchanged |
@@ -114,15 +122,16 @@ old file works as it is.
 | File | Job |
 |---|---|
 | `src/main.cpp` | Start-up, touch, saved settings and the main loop |
-| `src/ui.cpp` | Draws the radar and details screens |
+| `src/ui.cpp` | Draws the radar, details and weather screens |
 | `src/feed.cpp` | Fetches ADS-B data, switching feed after repeated failures |
 | `src/ogn.cpp`, `src/ogn_parse.cpp` | Open Glider Network connection and glider names |
 | `src/route.cpp` | Looks up destinations |
+| `src/weather.cpp` | Fetches the weather |
 | `src/aircraft.cpp` | Reads ADS-B replies, merges the two sources, works out positions |
 | `src/airfields.cpp` | Picks the airfields to name at each range |
 | `include/board.h` | Pins and display timings |
 
-The two feeds and the route look-ups run as background tasks, so slow replies do
+The two feeds, the route look-ups and the weather run as background tasks, so slow replies do
 not hold up the display. PlatformIO downloads the libraries, LovyanGFX and
 ArduinoJson, by itself.
 
@@ -135,9 +144,11 @@ have opted out of tracking are not shown, and those who opted out of being
 identified are shown without a name. Routes come from
 [adsbdb.com](https://www.adsbdb.com); the route data is the work of David Taylor,
 Edinburgh and Jim Mason, Glasgow. Airfields come from
-[OurAirports](https://ourairports.com).
+[OurAirports](https://ourairports.com). Weather data comes from
+[Open-Meteo](https://open-meteo.com) under the CC BY 4.0 licence; its free service
+is for non-commercial use.
 
 ## Licence
 The code is released under the GNU General Public License v3.0; see
-[LICENSE](LICENSE). The aircraft, glider and route data is not covered by it and
+[LICENSE](LICENSE). The aircraft, glider, route and weather data is not covered by it and
 stays under each provider's own terms, described above.
