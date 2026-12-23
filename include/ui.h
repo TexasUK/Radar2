@@ -17,11 +17,12 @@ struct RadarInfo {
   size_t airfieldCount;
   bool canZoomIn, canZoomOut;
   const char* message;     // shown across the radar when not null
+  bool messageTap;         // the message can be tapped
   const char* source;      // feed credited at the bottom
   int32_t dataAgeS;        // seconds since the last good update
 };
 
-enum class Hit { Nothing, SwitchSource, ZoomIn, ZoomOut, Plane };
+enum class Hit { Nothing, SwitchSource, ZoomIn, ZoomOut, Plane, Message };
 
 void drawRadar(LGFX_Sprite& g, const std::vector<Aircraft>& list, const RadarInfo& info, uint32_t nowMs);
 
@@ -31,5 +32,8 @@ Hit radarHit(int x, int y, char (&hex)[8]);
 
 void drawDetails(LGFX_Sprite& g, const Aircraft& a, const Route& route, float homeLat, float homeLon,
                  int32_t lostForS, uint32_t nowMs);
+
+// Draws text, shortened with ".." if it will not fit in maxW.
+void drawFitted(LGFX_Sprite& g, const char* s, int x, int y, int maxW);
 
 void drawWeather(LGFX_Sprite& g, const Weather& w, uint32_t nowMs);

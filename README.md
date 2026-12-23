@@ -18,8 +18,8 @@ or swipe left for the local weather.
 
 ## Set up
 1. Open this folder in VS Code with PlatformIO.
-2. Copy `include/config.example.h` to `include/config.h`, then edit the copy: Wi-Fi
-   name and password, then `HOME_LAT` and `HOME_LON`.
+2. Copy `include/config.example.h` to `include/config.h`. You can fill in your Wi-Fi
+   and location there, or leave them and choose both on the screen.
 3. Plug the board in by USB-C and press Upload. The first build downloads the
    ESP32 tools, so it takes a while.
 
@@ -32,14 +32,21 @@ pio device monitor          # serial messages, 115200 baud
 
 If the upload cannot connect, hold BOOT, tap RESET, release BOOT and try again.
 
-### Settings
-Everything you are likely to change is in `include/config.h`. Upload again after
+### First start
+If Wi-Fi is not set, the board lists the networks it can find. Pick one and type
+the password. It then asks for a location: pick a city, or choose **Enter
+coordinates** to put the radar exactly where you are. Coordinates are in decimal
+degrees, as shown by most online maps, with a minus sign for south and west.
+
+### Settings in the code
+Wi-Fi and location can be changed on the screen. Everything else you are likely to
+change is in `include/config.h`. Upload again after
 editing it.
 
 | Setting | What it does |
 |---|---|
-| `WIFI_SSID`, `WIFI_PASSWORD` | Your Wi-Fi network, 2.4 GHz only |
-| `HOME_LAT`, `HOME_LON` | Centre of the radar, in decimal degrees; west and south are negative |
+| `WIFI_SSID`, `WIFI_PASSWORD` | Your Wi-Fi network, 2.4 GHz only (optional) |
+| `HOME_LAT`, `HOME_LON` | Centre of the radar, in decimal degrees; west and south are negative (optional) |
 | `RANGE_STEPS_KM` | Ranges the - and + buttons step through, ascending, 460 km at most |
 | `DEFAULT_RANGE_KM` | Range on first boot; after that the last one used is remembered |
 | `SWEEP_SECONDS` | Time for one turn of the sweeping arm |
@@ -48,6 +55,9 @@ editing it.
 | `SHOW_AIRFIELDS` | Airfield names on the radar |
 | `SHOW_ON_GROUND` | Also show taxiing and parked aircraft |
 | `POLL_INTERVAL_MS` | Time between ADS-B updates; do not go below 2000 |
+
+A Wi-Fi network or location chosen on the screen is used instead of the one in
+`config.h`, until you change that setting in `config.h` and upload again.
 
 ### Updating from the first version
 Keep your own `include/config.h`: copy it over the one here, then upload. The
@@ -58,6 +68,7 @@ old file works as it is.
 - **Tap an aircraft** for its details, and tap anywhere to go back.
 - **Swipe left** on the radar for the weather at your location, and swipe right to
   return.
+- **Swipe right** on the radar for settings, to change the Wi-Fi network or location.
 - **Top-right button** switches between ADS-B, FLARM and Both, and is remembered.
 - **Airfield names** are in blue-grey. Small strips appear at 25 km and closer,
   gliding sites and medium airfields up to 100 km, large airports at every range.
@@ -93,10 +104,13 @@ old file works as it is.
 - **Glider names**: downloaded once and saved to flash, then refreshed weekly.
   The picture may stutter for up to a minute while it saves. Until it is loaded,
   gliders show only as "Glider".
-- **Settings**: range and the ADS-B/FLARM choice.
+- **Settings**: range, the ADS-B/FLARM choice, and any Wi-Fi network and location
+  chosen on the screen.
 - Destinations are held in memory only, because the route data may not be copied.
 
 ## Privacy
+- A Wi-Fi password typed on the screen is saved on the board unencrypted. Before
+  giving the board away, erase it with `pio run -t erase`.
 - `include/config.h` holds your Wi-Fi password and home position in plain text,
   and the compiled files in `.pio` contain them too. Git ignores both, but if you
   share the folder another way, such as a zip, leave out `include/config.h` and
@@ -109,7 +123,8 @@ old file works as it is.
 ## If something is wrong
 | Symptom | Try |
 |---|---|
-| Stuck on "Connecting to Wi-Fi" | Check the name and password; the network must be 2.4 GHz |
+| "Wi-Fi not available" | The board keeps trying. Tap the message to choose another network; it must be 2.4 GHz |
+| Your network is not listed | Tap "Scan again", or "Other..." to type the name of a hidden network |
 | "Waiting for aircraft data" stays | Open the serial monitor (115200) to see the feed's error |
 | "No update for ... s" in red | The data has stopped arriving; the board keeps retrying. Check the Wi-Fi, then the serial monitor |
 | No gliders appear | Check it is a flying day, zoom out, then look in the serial monitor for "glider network" and "glider list" messages |
@@ -121,11 +136,14 @@ old file works as it is.
 ## How the code is arranged
 | File | Job |
 |---|---|
-| `src/main.cpp` | Start-up, touch, saved settings and the main loop |
+| `src/main.cpp` | Start-up, touch and the main loop |
 | `src/ui.cpp` | Draws the radar, details and weather screens |
 | `src/feed.cpp` | Fetches ADS-B data, switching feed after repeated failures |
 | `src/ogn.cpp`, `src/ogn_parse.cpp` | Open Glider Network connection and glider names |
 | `src/route.cpp` | Looks up destinations |
+| `src/setup_ui.cpp` | Settings screens: Wi-Fi, location and keyboard |
+| `src/net.cpp` | Joins, scans for and tries Wi-Fi networks |
+| `src/settings.cpp` | Saves the Wi-Fi network and location |
 | `src/weather.cpp` | Fetches the weather |
 | `src/aircraft.cpp` | Reads ADS-B replies, merges the two sources, works out positions |
 | `src/airfields.cpp` | Picks the airfields to name at each range |

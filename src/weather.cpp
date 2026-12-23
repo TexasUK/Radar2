@@ -77,17 +77,18 @@ bool parseWeather(const char* json, size_t len, Weather& out) {
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include "config.h"
+#include "settings.h"
 
 static constexpr uint32_t REFRESH_MS = 15 * 60000, RETRY_MS = 30000;
 
 static Weather latest;
+static Home latestHome;                  // where `latest` is for
 static bool asked = false, busy = false;
 static uint32_t triedMs = 0;
 static SemaphoreHandle_t lock;
 static TaskHandle_t task;
 
-static bool fetch(Weather& w) {
+static bool fetch(const Home& home, Weather& w) {
   if (WiFi.status() != WL_CONNECTED) return false;
   // Two decimals place it within about 1 km, which is as fine as the forecast.
   char url[640];
@@ -97,7 +98,7 @@ static bool fetch(Weather& w) {
            "cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility"
            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
            "&wind_speed_unit=kn&timezone=auto&forecast_days=%d",
-           (double)HOME_LAT, (double)HOME_LON, Weather::DAYS);
+           (double)home.lat, (double)home.lon, Weather::DAYS);
   WiFiClientSecure client;
   client.setInsecure();                  // public data, no login: certificate not checked
   HTTPClient http;
@@ -120,9 +121,11 @@ static void weatherTask(void*) {
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     Weather w;
-    bool ok = fetch(w);
+    Home home = homeNow();
+    bool ok = fetch(home, w);
     xSemaphoreTake(lock, portMAX_DELAY);
     triedMs = millis();
+    latestHome = home;
     if (ok) {
       latest = w;
       latest.fetchedMs = triedMs;
@@ -139,8 +142,13 @@ void weatherBegin() {
 }
 
 Weather weatherNow() {
+  Home home = homeNow();
   xSemaphoreTake(lock, portMAX_DELAY);
-  if (!busy && (!asked || millis() - triedMs > (latest.failed ? RETRY_MS : REFRESH_MS))) {
+  if (!busy && asked && !latestHome.sameSpot(home)) {       // the location has been changed
+    latest = Weather();
+    asked = false;
+  }
+  if (!busy && home.set && (!asked || millis() - triedMs > (latest.failed ? RETRY_MS : REFRESH_MS))) {
     asked = busy = true;
     xTaskNotifyGive(task);
   }

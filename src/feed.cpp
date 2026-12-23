@@ -5,6 +5,7 @@
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
 #include "config.h"
+#include "settings.h"
 
 struct Feed { const char* name; const char* url; };   // url takes lat, lon, nautical miles
 static const Feed SOURCES[] = {
@@ -61,8 +62,9 @@ static bool fetch() {
   connectedTo = source;
 
   int nm = constrain((int)ceilf(range / 1.852f) + 1, 1, 250);
+  Home home = homeNow();
   char url[128];
-  snprintf(url, sizeof url, SOURCES[source].url, (double)HOME_LAT, (double)HOME_LON, nm);
+  snprintf(url, sizeof url, SOURCES[source].url, (double)home.lat, (double)home.lon, nm);
 
   http.setReuse(true);
   http.setConnectTimeout(8000);
@@ -98,7 +100,7 @@ static bool fetch() {
 static void feedTask(void*) {
   int failures = 0;
   for (;;) {
-    if (!enabled || WiFi.status() != WL_CONNECTED) {
+    if (!enabled || WiFi.status() != WL_CONNECTED || !homeNow().set) {
       vTaskDelay(pdMS_TO_TICKS(300));
       continue;
     }

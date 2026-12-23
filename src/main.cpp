@@ -1,12 +1,14 @@
 // Aircraft radar for the Guition ESP32-4848S040. Settings are in include/config.h.
 #include <Arduino.h>
 #include <Preferences.h>
-#include <WiFi.h>
 #include "board.h"
 #include "config.h"
 #include "feed.h"
+#include "net.h"
 #include "ogn.h"
 #include "route.h"
+#include "settings.h"
+#include "setup_ui.h"
 #include "ui.h"
 #include "weather.h"
 
@@ -28,7 +30,7 @@ static Preferences prefs;
 static std::vector<Aircraft> fromAdsb, fromOgn, aircraft;     // the last is what is shown
 static Source source = Source::Both;
 static int rangeIndex = 0;
-enum class Screen : uint8_t { Radar, Details, Weather };
+enum class Screen : uint8_t { Radar, Details, Weather, Setup };
 static Screen screen = Screen::Radar;
 static Aircraft selected;
 static uint32_t selectedSeenMs = 0;
@@ -50,7 +52,21 @@ static void nextSource() {
   mergeAircraft(fromAdsb, fromOgn, source, aircraft);
 }
 
+static void openSetup(SetupPage page) {
+  setupOpen(page);
+  screen = Screen::Setup;
+}
+
+// Opens whichever chooser is needed to get the radar going.
+static void openMissing() {
+  openSetup(netConnected() && !homeNow().set ? SetupPage::Cities : SetupPage::Networks);
+}
+
 static void onTap(int x, int y) {
+  if (screen == Screen::Setup) {
+    setupTap(x, y);
+    return;
+  }
   if (screen == Screen::Weather) return;
   if (screen == Screen::Details) {
     screen = Screen::Radar;
@@ -70,14 +86,24 @@ static void onTap(int x, int y) {
         break;
       }
       break;
+    case Hit::Message: openMissing(); break;
     case Hit::Nothing: break;
   }
 }
 
-// A left swipe opens the weather from the radar and a right swipe goes back.
+// The screens sit side by side: settings, radar, weather.
 static void onSwipe(bool left) {
-  if (screen == Screen::Details) screen = Screen::Radar;      // any touch leaves the details
-  else screen = left ? Screen::Weather : Screen::Radar;
+  switch (screen) {
+    case Screen::Radar:
+      if (left) screen = Screen::Weather;
+      else openSetup(SetupPage::Menu);
+      break;
+    case Screen::Weather:
+      if (!left) screen = Screen::Radar;
+      break;
+    case Screen::Details: screen = Screen::Radar; break;      // any touch leaves the details
+    case Screen::Setup: setupSwipe(left); break;
+  }
 }
 
 struct Gesture { enum Kind : uint8_t { Tap, SwipeLeft, SwipeRight } kind; int16_t x, y; };
@@ -146,6 +172,7 @@ void setup() {
     while (true) delay(1000);
   }
 
+  settingsBegin();
   prefs.begin("radar");
   float saved = prefs.getFloat("range", DEFAULT_RANGE_KM);
   for (int i = 0; i < RANGE_COUNT; i++)
@@ -154,20 +181,28 @@ void setup() {
   uint8_t s = prefs.getUChar("source", (uint8_t)Source::Both);
   source = s <= (uint8_t)Source::Both ? (Source)s : Source::Both;
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  netBegin();
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   feedBegin(source != Source::Flarm, RANGES[rangeIndex]);
   ognBegin(source != Source::Adsb, RANGES[rangeIndex]);
   routeBegin();
   weatherBegin();
+  if (!wifiLogin().ssid[0]) openSetup(SetupPage::Networks);
+  else if (!homeNow().set) openSetup(SetupPage::Cities);
   gestures = xQueueCreate(8, sizeof(Gesture));
   xTaskCreatePinnedToCore(touchTask, "touch", 4096, nullptr, 2, nullptr, 1);   // above loop()
 }
 
 void loop() {
+  netLoop();
   handleGestures();
+  if (screen == Screen::Setup) {
+    setupLoop();
+    if (setupPage() == SetupPage::Closed) {
+      screen = Screen::Radar;
+      feedSetRange(RANGES[rangeIndex]);                       // fetch now, in case the location changed
+    }
+  }
 
   bool changed = feedTake(fromAdsb);
   changed |= ognTake(fromOgn);
@@ -183,7 +218,10 @@ void loop() {
 
   uint32_t now = millis();
   uint32_t good = source == Source::Flarm ? ognLastHeardMs() : feedLastGoodMs();
-  if (screen == Screen::Weather) {
+  Home home = homeNow();
+  if (screen == Screen::Setup) {
+    drawSetup(canvas);
+  } else if (screen == Screen::Weather) {
     Weather w = weatherNow();
     drawWeather(canvas, w, millis());      // after weatherNow, so never earlier than its time stamp
   } else if (screen == Screen::Details) {
@@ -191,13 +229,13 @@ void loop() {
     int32_t unseen = (int32_t)(now - selectedSeenMs) / 1000;
     Route route;
     if (!selected.fromOgn) route = routeFor(selected.callsign);
-    drawDetails(canvas, selected, route, HOME_LAT, HOME_LON, unseen > (selected.fromOgn ? 40 : 20) ? unseen : 0, now);
+    drawDetails(canvas, selected, route, home.lat, home.lon, unseen > (selected.fromOgn ? 40 : 20) ? unseen : 0, now);
   } else {
     const uint32_t turn = SWEEP_SECONDS * 1000;
     RadarInfo info;
     info.rangeKm = RANGES[rangeIndex];
-    info.homeLat = HOME_LAT;
-    info.homeLon = HOME_LON;
+    info.homeLat = home.lat;
+    info.homeLon = home.lon;
     info.sweepDeg = (now % turn) * 360.0f / turn;
     info.showGround = SHOW_ON_GROUND;
     info.mode = source;
@@ -205,9 +243,14 @@ void loop() {
     info.airfieldCount = (airfieldsEnd - airfieldsStart) / sizeof(Airfield);
     info.canZoomIn = rangeIndex > 0;
     info.canZoomOut = rangeIndex < RANGE_COUNT - 1;
-    info.message = WiFi.status() != WL_CONNECTED ? "Connecting to Wi-Fi"
-                   : !good                       ? "Waiting for aircraft data"
-                                                 : nullptr;
+    bool noWifi = !wifiLogin().ssid[0], wifiLost = netDownMs() > 20000;
+    info.message = noWifi            ? "No Wi-Fi set: tap to choose"
+                   : wifiLost        ? "Wi-Fi not available: tap to choose"
+                   : !netConnected() ? "Connecting to Wi-Fi"
+                   : !home.set       ? "No location set: tap to choose"
+                   : !good           ? "Waiting for aircraft data"
+                                     : nullptr;
+    info.messageTap = noWifi || wifiLost || (netConnected() && !home.set);
     static char credit[32];
     snprintf(credit, sizeof credit, "%s%s%s", source == Source::Flarm ? "" : feedSource(),
              source == Source::Both ? " + " : "", source == Source::Adsb ? "" : "glidernet.org");

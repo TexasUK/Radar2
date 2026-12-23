@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "theme.h"
 
 // Layout, for the 480 x 480 panel
 static constexpr int CX = 240, CY = 236, RADIUS = 212, RINGS = 5;
@@ -10,17 +11,12 @@ static constexpr int BTN_R = 30, BTN_Y = 440, MINUS_X = 40, PLUS_X = 440;
 static constexpr int PILL_X = 390, PILL_Y = 6, PILL_W = 84, PILL_H = 34;
 static constexpr int TOUCH_SLOP = 34;
 
-// Colours, 0xRRGGBB
-static constexpr uint32_t BG = 0x000000, RING = 0x0E5A2A, RING_TEXT = 0x3FA864,
-    ARM = 0x5CFF8F, TEXT = 0xE8F5EC, DIM = 0x8AA896, PANEL = 0x0D1F15, RED = 0xFF5A4F,
-    LOW_AC = 0xFFB347, MID_AC = 0xC9FF5E, HIGH_AC = 0x6FE0FF, FIELD = 0x7C93B8;
-
 static constexpr float RAD = 0.017453293f;
 
-struct Box { int x, y, w, h; };
 struct Blip { int x, y; float km; const Aircraft* a; };
 struct Target { int x, y; char hex[8]; };
 static std::vector<Target> targets;
+static Box messageBox;               // empty unless there is a message to tap
 
 static bool overlaps(const Box& a, const Box& b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -83,14 +79,16 @@ static void drawGlider(LGFX_Sprite& g, int x, int y, float track, uint32_t colou
   line(-9, -4, -9, 4);
 }
 
-// Airfields change only with the scale, so their layout is worked out once.
+// Airfields change only with the scale or location, so their layout is worked out once.
 struct FieldLabel { int x, y; Box text; const Airfield* field; };
 static std::vector<FieldLabel> fields;
 
 static void layOutAirfields(LGFX_Sprite& g, const RadarInfo& info) {
-  static float forKm = -1;
-  if (forKm == info.rangeKm) return;
+  static float forKm = -1, forLat, forLon;
+  if (forKm == info.rangeKm && forLat == info.homeLat && forLon == info.homeLon) return;
   forKm = info.rangeKm;
+  forLat = info.homeLat;
+  forLon = info.homeLon;
   fields.clear();
   std::vector<NearbyAirfield> found;
   airfieldsNear(info.airfields, info.airfieldCount, info.homeLat, info.homeLon, info.rangeKm, found);
@@ -264,6 +262,7 @@ void drawRadar(LGFX_Sprite& g, const std::vector<Aircraft>& list, const RadarInf
   drawButton(g, MINUS_X, false, info.canZoomOut);
   drawButton(g, PLUS_X, true, info.canZoomIn);
 
+  messageBox = Box();
   if (info.message) {
     g.setFont(&fonts::DejaVu18);
     int w = g.textWidth(info.message) + 36;
@@ -272,11 +271,14 @@ void drawRadar(LGFX_Sprite& g, const std::vector<Aircraft>& list, const RadarInf
     g.setTextDatum(textdatum_t::middle_center);
     g.setTextColor(TEXT);
     g.drawString(info.message, CX, 322);
+    if (info.messageTap) messageBox = { CX - w / 2 - 10, 290, w + 20, 64 };
   }
 }
 
 Hit radarHit(int x, int y, char (&hex)[8]) {
   auto dist2 = [&](int px, int py) { return (x - px) * (x - px) + (y - py) * (y - py); };
+  const Box& m = messageBox;
+  if (x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h) return Hit::Message;
   constexpr int BTN2 = (BTN_R + 12) * (BTN_R + 12);
   if (dist2(MINUS_X, BTN_Y) <= BTN2) return Hit::ZoomOut;
   if (dist2(PLUS_X, BTN_Y) <= BTN2) return Hit::ZoomIn;
@@ -292,8 +294,7 @@ Hit radarHit(int x, int y, char (&hex)[8]) {
 
 // ---------------------------------------------------------------- details
 
-// Draws text, shortened with ".." if it will not fit in maxW.
-static void drawFitted(LGFX_Sprite& g, const char* s, int x, int y, int maxW) {
+void drawFitted(LGFX_Sprite& g, const char* s, int x, int y, int maxW) {
   char buf[96];
   snprintf(buf, sizeof buf, "%s", s);
   size_t n = strlen(buf);

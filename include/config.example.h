@@ -1,4 +1,5 @@
-// Copy this file to config.h, in this folder, and fill in your own details there.
+// Copy this file to config.h, in this folder. Wi-Fi and location can be filled in
+// there, or left as they are and chosen on the screen.
 // config.h is ignored by git, so your password and position stay private.
 // Everything you are likely to want to change is in this file.
 #pragma once

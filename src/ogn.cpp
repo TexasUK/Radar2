@@ -7,8 +7,8 @@
 #include <algorithm>
 #include <esp_heap_caps.h>
 #include <time.h>
-#include "config.h"
 #include "ogn_parse.h"
+#include "settings.h"
 
 static constexpr char DB_FILE[] = "/gliders.bin";
 static constexpr uint32_t DB_MAGIC = 0x31444C47;              // "GLD1"
@@ -184,10 +184,11 @@ static void listen() {
     return;
   }
   float filterKm = range;
+  Home home = homeNow();
   uint8_t mac[6];
   WiFi.macAddress(mac);
   client.printf("user RDR%02X%02X%02X pass -1 vers aircraft-radar 1.1 filter r/%.4f/%.4f/%d\r\n",
-                mac[3], mac[4], mac[5], (double)HOME_LAT, (double)HOME_LON, (int)ceilf(filterKm));
+                mac[3], mac[4], mac[5], (double)home.lat, (double)home.lon, (int)ceilf(filterKm));
 
   static char line[512];
   size_t len = 0;
@@ -205,9 +206,11 @@ static void listen() {
       }
     }
     if (n > 0) heard = millis();
-    if (range != filterKm) {
+    Home h = homeNow();
+    if (range != filterKm || !h.sameSpot(home)) {
       filterKm = range;
-      client.printf("#filter r/%.4f/%.4f/%d\r\n", (double)HOME_LAT, (double)HOME_LON, (int)ceilf(filterKm));
+      home = h;
+      client.printf("#filter r/%.4f/%.4f/%d\r\n", (double)home.lat, (double)home.lon, (int)ceilf(filterKm));
     }
     if (millis() - keptAlive > 240000) {
       keptAlive = millis();
@@ -227,7 +230,7 @@ static void ognTask(void*) {
   loadDb();
   uint32_t retryDbAt = 0;
   for (;;) {
-    if (!enabled || WiFi.status() != WL_CONNECTED) {
+    if (!enabled || WiFi.status() != WL_CONNECTED || !homeNow().set) {
       if (!enabled && !live.empty()) {
         live.clear();
         publish();
