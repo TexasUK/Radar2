@@ -8,12 +8,12 @@ or swipe left for the local weather.
 
 **Not for navigation or collision avoidance.**
 
-<img width="2000" height="3000" alt="IMG_20261223_204939" src="https://github.com/user-attachments/assets/3415334c-d44b-46f8-81cc-f35acd4e2d6a" />
-<img width="2000" height="3000" alt="IMG_20261224_081308" src="https://github.com/user-attachments/assets/b19dd21a-0ea8-4d8c-80bc-b3e3717d99fa" />
-<img width="2000" height="3000" alt="IMG_20261224_081300" src="https://github.com/user-attachments/assets/16872b9c-94a3-4a53-ab1f-258d01536d90" />
+<img width="1000" height="2000" alt="IMG_20261223_204939" src="https://github.com/user-attachments/assets/3415334c-d44b-46f8-81cc-f35acd4e2d6a" />
+<img width="1000" height="2000" alt="IMG_20261224_081308" src="https://github.com/user-attachments/assets/b19dd21a-0ea8-4d8c-80bc-b3e3717d99fa" />
+<img width="1000" height="2000" alt="IMG_20261224_081300" src="https://github.com/user-attachments/assets/16872b9c-94a3-4a53-ab1f-258d01536d90" />
 
 ## What you need
-- A Guition ESP32-4848S040 board (ESP32-S3, 16 MB flash, 8 MB PSRAM) - https://www.aliexpress.com/item/1005011940029446.html
+- A Guition ESP32-4848S040 board (ESP32-S3, 16 MB flash, 8 MB PSRAM) - [https://www.aliexpress.com/item/1005011940029446.html](https://www.aliexpress.com/item/1005008214679682.html)
 
 The pins and display timings are set for this board only.
 - A USB-C data cable.
