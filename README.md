@@ -8,9 +8,13 @@ or swipe left for the local weather.
 
 **Not for navigation or collision avoidance.**
 
+<img width="3000" height="4000" alt="IMG_20261223_204939" src="https://github.com/user-attachments/assets/3415334c-d44b-46f8-81cc-f35acd4e2d6a" />
+<img width="3000" height="4000" alt="IMG_20261224_081308" src="https://github.com/user-attachments/assets/b19dd21a-0ea8-4d8c-80bc-b3e3717d99fa" />
+<img width="3000" height="4000" alt="IMG_20261224_081300" src="https://github.com/user-attachments/assets/16872b9c-94a3-4a53-ab1f-258d01536d90" />
+
 ## What you need
-- A Guition ESP32-4848S040 board (ESP32-S3, 16 MB flash, 8 MB PSRAM). The pins
-  and display timings are set for this board only.
+- A Guition ESP32-4848S040 board (ESP32-S3, 16 MB flash, 8 MB PSRAM) - https://www.aliexpress.com/item/1005011940029446.html?src=google&src=google&albch=shopping&acnt=603-455-9033&isdl=y&slnk=&plac=&mtctp=&albbt=Google_7_shopping&aff_platform=google&aff_short_key=_oFgTQeV&gclsrc=aw.ds&albagn=888888&ds_e_adid=&ds_e_matchtype=&ds_e_device=c&ds_e_network=x&ds_e_product_group_id=&ds_e_product_id=en1005011940029446&ds_e_product_merchant_id=5851471332&ds_e_product_country=GB&ds_e_product_language=en&ds_e_product_channel=online&ds_e_product_store_id=&ds_url_v=2&albcp=23634837834&albag=&isSmbAutoCall=false&needSmbHouyi=false&gad_source=1&gad_campaignid=23634872088&gbraid=0AAAABCRFad968SY3V28LMzCOB7YccSOwr&gclid=Cj0KCQiAorPZBhDGARIsALE1dIYrNr2u573BkHrD7B5XOUw_ch6_JrUOZ2RpNkIHPVmPOwoSAIPFdeMaAm-jEALw_wcB
+The pins and display timings are set for this board only.
 - A USB-C data cable.
 - A 2.4 GHz Wi-Fi network with internet access.
 - [VS Code](https://code.visualstudio.com) with the
